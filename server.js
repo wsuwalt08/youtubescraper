@@ -128,7 +128,7 @@ function createApp(yt) {
 
 if (require.main === module) {
   const app = createApp(require('./youtube'));
-  const port = process.env.PORT || 3000;
+  const port = process.env.PORT || 3100;
   app.listen(port, () => console.log(`yt-research → http://localhost:${port}`));
 }
 

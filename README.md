@@ -8,8 +8,11 @@ key needed (uses [youtubei.js](https://github.com/LuanRT/YouTube.js)).
 
 ```bash
 npm install
-npm start        # → http://localhost:3000
+npm start        # → http://localhost:3100
 ```
+
+Runs on port 3100 by default (3000 tends to be taken by other local apps);
+set `PORT` to override.
 
 Paste a channel URL (`youtube.com/@handle`, `/channel/UC…`, `/c/…`), hit
 **Scan channel**, then **Fetch all transcripts**. Videos without captions are
