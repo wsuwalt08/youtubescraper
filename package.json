@@ -1,0 +1,16 @@
+{
+  "name": "yt-research",
+  "version": "1.0.0",
+  "description": "YouTube channel research: scan a channel, pull all transcripts, export for study",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.2.1",
+    "youtubei.js": "^17.2.0"
+  }
+}

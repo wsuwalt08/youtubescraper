@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>yt-research</title>
+<style>
+  :root {
+    --bg: #101014;
+    --panel: #17171d;
+    --panel-2: #1d1d25;
+    --line: #26262e;
+    --text: #e8e6e1;
+    --muted: #8b8a94;
+    --accent: #ffb454;
+    --ok: #6fbf8b;
+    --err: #d97066;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column;
+  }
+
+  header {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+  }
+  .slug {
+    font-family: var(--mono); font-size: 13px; letter-spacing: .08em;
+    background: var(--text); color: var(--bg); padding: 3px 8px; border-radius: 3px;
+    font-weight: 700; white-space: nowrap;
+  }
+  #scanForm { display: flex; gap: 8px; flex: 1; min-width: 260px; }
+  #url {
+    flex: 1; background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    border-radius: 6px; padding: 8px 12px; font: inherit;
+  }
+  #url::placeholder { color: var(--muted); }
+  #url:focus, button:focus-visible, .vrow:focus-visible, .chan:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); color: #201503; border-color: var(--accent); font-weight: 600; }
+
+  main { display: flex; flex: 1; min-height: 0; }
+  #channels {
+    width: 230px; flex-shrink: 0; border-right: 1px solid var(--line);
+    padding: 12px; overflow-y: auto;
+  }
+  #channels h2, #videosPane h2 {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--muted); margin: 4px 0 10px; font-weight: 500;
+  }
+  .chan {
+    display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent;
+    padding: 8px 10px; border-radius: 6px; margin-bottom: 2px;
+  }
+  .chan:hover { background: var(--panel); }
+  .chan.active { background: var(--panel-2); border-color: var(--line); }
+  .chan .n { display: block; font-weight: 600; }
+  .chan .c { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  #videosPane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .toolbar {
+    display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+  }
+  .counter { font-family: var(--mono); font-size: 20px; color: var(--accent); letter-spacing: .05em; }
+  .counter .dim { color: var(--muted); }
+  .bar { flex: 1 1 80px; max-width: 260px; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+
+  #videos { overflow-y: auto; flex: 1; }
+  .vrow {
+    display: flex; gap: 12px; align-items: baseline; width: 100%; text-align: left;
+    background: none; border: none; border-bottom: 1px solid var(--line);
+    padding: 10px 20px; border-radius: 0; color: var(--text);
+  }
+  .vrow:hover { background: var(--panel); }
+  .vrow.open { background: var(--panel-2); }
+  .st { font-family: var(--mono); font-size: 13px; width: 2.2em; flex-shrink: 0; }
+  .st.ok { color: var(--ok); } .st.no { color: var(--err); } .st.pend { color: var(--muted); }
+  .vt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vm { font-family: var(--mono); font-size: 12px; color: var(--muted); flex-shrink: 0; }
+
+  #reader {
+    width: 44%; max-width: 720px; flex-shrink: 0; border-left: 1px solid var(--line);
+    padding: 20px 24px; overflow-y: auto; display: none;
+  }
+  #reader.show { display: block; }
+  #reader h3 { margin: 0 0 4px; font-size: 17px; }
+  #reader .meta { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+  #reader .meta a { color: var(--accent); }
+  #transcript { font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: break-word; }
+  #transcript .tc {
+    font-family: var(--mono); font-size: 12px; color: var(--accent);
+    background: var(--panel-2); padding: 1px 6px; border-radius: 3px; margin-right: 6px;
+  }
+
+  .empty { padding: 48px 24px; color: var(--muted); text-align: center; }
+  .empty .big { font-family: var(--mono); color: var(--text); margin-bottom: 8px; }
+  #msg { color: var(--err); font-family: var(--mono); font-size: 13px; padding: 0 20px; }
+
+  @media (max-width: 900px) {
+    main { flex-direction: column; }
+    #channels { width: auto; border-right: none; border-bottom: 1px solid var(--line); }
+    #reader { width: auto; max-width: none; border-left: none; border-top: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="slug">YT·RESEARCH</span>
+  <form id="scanForm">
+    <input id="url" type="url" placeholder="Paste a channel URL — youtube.com/@handle" required
+           aria-label="Channel URL">
+    <button class="primary" id="scanBtn">Scan channel</button>
+  </form>
+</header>
+<div id="msg" role="alert"></div>
+
+<main>
+  <nav id="channels" aria-label="Scanned channels"><h2>Channels</h2><div id="chanList"></div></nav>
+
+  <section id="videosPane">
+    <div class="toolbar" id="toolbar" hidden>
+      <span class="counter" id="counter" aria-live="polite"></span>
+      <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
+      <button id="fetchBtn">Fetch all transcripts</button>
+      <button id="exportBtn">Export .md</button>
+    </div>
+    <div id="videos">
+      <div class="empty" id="emptyState">
+        <div class="big">No channel selected</div>
+        Paste a channel URL above to inventory its videos,<br>then pull transcripts for all of them.
+      </div>
+    </div>
+  </section>
+
+  <aside id="reader" aria-label="Transcript">
+    <h3 id="rTitle"></h3>
+    <div class="meta" id="rMeta"></div>
+    <div id="transcript"></div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let current = null;   // channel id
+let pollTimer = null;
+
+const api = (p, opt) => fetch('/api' + p, opt).then(async r => {
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r;
+});
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const msg = t => { $('msg').textContent = t || ''; };
+
+async function loadChannels() {
+  const chans = await (await api('/channels')).json();
+  $('chanList').innerHTML = chans.map(c =>
+    `<button class="chan${c.id === current ? ' active' : ''}" data-id="${c.id}">
+       <span class="n">${esc(c.title)}</span><span class="c">${c.videoCount} videos</span>
+     </button>`).join('') || '<div class="c" style="color:var(--muted)">none yet</div>';
+  for (const b of document.querySelectorAll('.chan'))
+    b.onclick = () => selectChannel(b.dataset.id);
+}
+
+async function selectChannel(id) {
+  current = id;
+  $('emptyState')?.remove();
+  $('reader').classList.remove('show');
+  await Promise.all([loadChannels(), loadVideos(), poll()]);
+}
+
+async function loadVideos() {
+  const vids = await (await api(`/channels/${current}/videos`)).json();
+  const done = vids.filter(v => v.transcript).length;
+  $('toolbar').hidden = false;
+  $('counter').innerHTML = `${String(done).padStart(3, '0')}<span class="dim">/${String(vids.length).padStart(3, '0')}</span>`;
+  $('barFill').style.width = vids.length ? (100 * done / vids.length) + '%' : 0;
+  $('videos').innerHTML = vids.map(v => {
+    const st = v.transcript ? ['ok', 'TXT'] : v.noTranscript ? ['no', '—'] : ['pend', '···'];
+    return `<button class="vrow" data-id="${v.id}" data-title="${esc(v.title)}"
+              data-pub="${esc(v.published || '')}" ${v.transcript ? '' : 'disabled'}>
+        <span class="st ${st[0]}">${st[1]}</span>
+        <span class="vt">${esc(v.title)}</span>
+        <span class="vm">${esc(v.duration || '')} · ${esc(v.published || '')}</span>
+      </button>`;
+  }).join('') || '<div class="empty">No videos found on this channel.</div>';
+  for (const b of document.querySelectorAll('.vrow'))
+    b.onclick = () => openTranscript(b);
+}
+
+async function openTranscript(row) {
+  document.querySelector('.vrow.open')?.classList.remove('open');
+  row.classList.add('open');
+  const id = row.dataset.id;
+  const md = await (await api(`/channels/${current}/videos/${id}/transcript`)).text();
+  $('rTitle').textContent = row.dataset.title;
+  $('rMeta').innerHTML = `${esc(row.dataset.pub)} · <a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">watch on YouTube</a>`;
+  const body = md.split('\n').slice(5).join('\n').trim(); // skip the front-matter block
+  $('transcript').innerHTML = esc(body).replace(/\[(\d+:\d\d(?::\d\d)?)\]/g, '<span class="tc">$1</span>');
+  $('reader').classList.add('show');
+}
+
+let wasRunning = false;
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!current) return;
+  const p = await (await api(`/channels/${current}/progress`)).json();
+  if (p.running || wasRunning) await loadVideos(); // final refresh when a job just ended
+  wasRunning = p.running;
+  if (p.running) {
+    $('fetchBtn').disabled = true;
+    $('fetchBtn').textContent = 'Fetching…';
+    pollTimer = setTimeout(poll, 1500);
+  } else {
+    $('fetchBtn').disabled = false;
+    $('fetchBtn').textContent = 'Fetch all transcripts';
+    if (p.errors?.length) msg(`${p.errors.length} video(s) had no transcript available`);
+  }
+}
+
+$('scanForm').onsubmit = async e => {
+  e.preventDefault();
+  msg('');
+  $('scanBtn').disabled = true;
+  $('scanBtn').textContent = 'Scanning…';
+  try {
+    const ch = await (await api('/channels', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: $('url').value.trim() }),
+    })).json();
+    $('url').value = '';
+    await selectChannel(ch.id);
+  } catch (err) { msg(err.message); }
+  $('scanBtn').disabled = false;
+  $('scanBtn').textContent = 'Scan channel';
+};
+
+$('fetchBtn').onclick = async () => {
+  msg('');
+  await api(`/channels/${current}/transcripts`, { method: 'POST' });
+  poll();
+};
+
+$('exportBtn').onclick = () => location.assign(`/api/channels/${current}/export`);
+
+loadChannels();
+</script>
+</body>
+</html>
