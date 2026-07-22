@@ -34,13 +34,15 @@
     background: var(--text); color: var(--bg); padding: 3px 8px; border-radius: 3px;
     font-weight: 700; white-space: nowrap;
   }
-  #scanForm { display: flex; gap: 8px; flex: 1; min-width: 260px; }
-  #url {
+  #scanForm, #searchForm { display: flex; gap: 8px; flex: 1; min-width: 260px; }
+  #url, #search, #searchScope {
     flex: 1; background: var(--panel); border: 1px solid var(--line); color: var(--text);
     border-radius: 6px; padding: 8px 12px; font: inherit;
   }
-  #url::placeholder { color: var(--muted); }
-  #url:focus, button:focus-visible, .vrow:focus-visible, .chan:focus-visible {
+  #searchScope { flex: 0 1 180px; min-width: 120px; }
+  #url::placeholder, #search::placeholder { color: var(--muted); }
+  #url:focus, #search:focus, #searchScope:focus, button:focus-visible,
+  .vrow:focus-visible, .chan:focus-visible, .time-link:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 1px;
   }
   button {
@@ -92,6 +94,18 @@
   .vt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .vm { font-family: var(--mono); font-size: 12px; color: var(--muted); flex-shrink: 0; }
 
+  .srow { padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  .shead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .stitle { font-weight: 600; }
+  .schannel { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .snippet { color: var(--muted); margin: 6px 0 0; line-height: 1.6; }
+  .time-link, #transcript .tc {
+    color: var(--accent); font-family: var(--mono); font-size: 12px;
+    background: var(--panel-2); padding: 1px 6px; border-radius: 3px;
+    text-decoration: none;
+  }
+  .time-link:hover, #transcript .tc:hover { text-decoration: underline; }
+
   #reader {
     width: 44%; max-width: 720px; flex-shrink: 0; border-left: 1px solid var(--line);
     padding: 20px 24px; overflow-y: auto; display: none;
@@ -101,10 +115,7 @@
   #reader .meta { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-bottom: 16px; }
   #reader .meta a { color: var(--accent); }
   #transcript { font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: break-word; }
-  #transcript .tc {
-    font-family: var(--mono); font-size: 12px; color: var(--accent);
-    background: var(--panel-2); padding: 1px 6px; border-radius: 3px; margin-right: 6px;
-  }
+  #transcript .tc { margin-right: 6px; }
 
   .empty { padding: 48px 24px; color: var(--muted); text-align: center; }
   .empty .big { font-family: var(--mono); color: var(--text); margin-bottom: 8px; }
@@ -127,6 +138,14 @@
            aria-label="Channel URL">
     <button class="primary" id="scanBtn">Scan channel</button>
   </form>
+  <form id="searchForm" role="search">
+    <input id="search" type="search" minlength="2" maxlength="200"
+           placeholder="Search every transcript" aria-label="Search transcripts" required>
+    <select id="searchScope" aria-label="Search channel">
+      <option value="">All channels</option>
+    </select>
+    <button id="searchBtn">Search</button>
+  </form>
 </header>
 <div id="msg" role="alert"></div>
 
@@ -134,6 +153,10 @@
   <nav id="channels" aria-label="Scanned channels"><h2>Channels</h2><div id="chanList"></div></nav>
 
   <section id="videosPane">
+    <div class="toolbar" id="searchToolbar" hidden>
+      <span class="counter" id="searchCounter" aria-live="polite"></span>
+      <button id="clearSearchBtn">Clear search</button>
+    </div>
     <div class="toolbar" id="toolbar" hidden>
       <span class="counter" id="counter" aria-live="polite"></span>
       <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
@@ -159,12 +182,14 @@
 const $ = id => document.getElementById(id);
 let current = null;   // channel id
 let pollTimer = null;
+let viewMode = 'channel';
+let viewVersion = 0;
 
 const api = (p, opt) => fetch('/api' + p, opt).then(async r => {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return r;
 });
-const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const msg = t => { $('msg').textContent = t || ''; };
 
 async function loadChannels() {
@@ -175,17 +200,28 @@ async function loadChannels() {
      </button>`).join('') || '<div class="c" style="color:var(--muted)">none yet</div>';
   for (const b of document.querySelectorAll('.chan'))
     b.onclick = () => selectChannel(b.dataset.id);
+  const selectedScope = $('searchScope').value;
+  $('searchScope').innerHTML = '<option value="">All channels</option>' + chans.map(c =>
+    `<option value="${c.id}">${esc(c.title)}</option>`).join('');
+  if ([...$('searchScope').options].some(option => option.value === selectedScope))
+    $('searchScope').value = selectedScope;
 }
 
 async function selectChannel(id) {
+  viewVersion++;
   current = id;
+  viewMode = 'channel';
+  $('searchToolbar').hidden = true;
   $('emptyState')?.remove();
   $('reader').classList.remove('show');
   await Promise.all([loadChannels(), loadVideos(), poll()]);
 }
 
 async function loadVideos() {
-  const vids = await (await api(`/channels/${current}/videos`)).json();
+  if (viewMode !== 'channel') return;
+  const channelId = current;
+  const vids = await (await api(`/channels/${channelId}/videos`)).json();
+  if (viewMode !== 'channel' || current !== channelId) return;
   const done = vids.filter(v => v.transcript).length;
   $('toolbar').hidden = false;
   $('counter').innerHTML = `${String(done).padStart(3, '0')}<span class="dim">/${String(vids.length).padStart(3, '0')}</span>`;
@@ -204,15 +240,57 @@ async function loadVideos() {
 }
 
 async function openTranscript(row) {
+  const requestVersion = ++viewVersion;
+  const channelId = current;
   document.querySelector('.vrow.open')?.classList.remove('open');
   row.classList.add('open');
   const id = row.dataset.id;
-  const md = await (await api(`/channels/${current}/videos/${id}/transcript`)).text();
+  const md = await (await api(`/channels/${channelId}/videos/${id}/transcript`)).text();
+  if (viewVersion !== requestVersion || viewMode !== 'channel' || current !== channelId) return;
   $('rTitle').textContent = row.dataset.title;
-  $('rMeta').innerHTML = `${esc(row.dataset.pub)} · <a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">watch on YouTube</a>`;
+  $('rMeta').innerHTML = `${esc(row.dataset.pub)} · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener">watch on YouTube</a>`;
   const body = md.split('\n').slice(5).join('\n').trim(); // skip the front-matter block
-  $('transcript').innerHTML = esc(body).replace(/\[(\d+:\d\d(?::\d\d)?)\]/g, '<span class="tc">$1</span>');
+  $('transcript').innerHTML = esc(body).replace(/\[(\d+:\d\d(?::\d\d)?)\]/g, (_, stamp) => {
+    const seconds = stamp.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+    return `<a class="tc" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}&t=${seconds}s" target="_blank" rel="noopener">${stamp}</a>`;
+  });
   $('reader').classList.add('show');
+}
+
+async function runSearch() {
+  const requestVersion = ++viewVersion;
+  const query = $('search').value.trim();
+  const params = new URLSearchParams({ q: query });
+  if ($('searchScope').value) params.set('channelId', $('searchScope').value);
+  $('searchBtn').disabled = true;
+  $('searchBtn').textContent = 'Searching…';
+  msg('');
+  try {
+    const data = await (await api(`/search?${params}`)).json();
+    if (viewVersion !== requestVersion) return;
+    viewMode = 'search';
+    $('toolbar').hidden = true;
+    $('searchToolbar').hidden = false;
+    $('reader').classList.remove('show');
+    $('searchCounter').textContent = `${data.total} result${data.total === 1 ? '' : 's'}` +
+      (data.truncated ? ` · showing ${data.results.length}` : '');
+    $('videos').innerHTML = data.results.map(result => {
+      const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(result.videoId)}&t=${result.seconds}s`;
+      return `<article class="srow">
+        <div class="shead">
+          <a class="time-link" href="${watch}" target="_blank" rel="noopener">${esc(result.timestamp)}</a>
+          <span class="stitle">${esc(result.title)}</span>
+          <span class="schannel">${esc(result.channelTitle)}</span>
+        </div>
+        <p class="snippet">${esc(result.snippet)}</p>
+      </article>`;
+    }).join('') || '<div class="empty">No transcript passages matched this search.</div>';
+  } catch (error) {
+    msg(error.message);
+  } finally {
+    $('searchBtn').disabled = false;
+    $('searchBtn').textContent = 'Search';
+  }
 }
 
 let wasRunning = false;
@@ -229,7 +307,14 @@ async function poll() {
   } else {
     $('fetchBtn').disabled = false;
     $('fetchBtn').textContent = 'Fetch all transcripts';
-    if (p.errors?.length) msg(`${p.errors.length} video(s) had no transcript available`);
+    if (p.errors?.length) {
+      const unavailable = p.errors.filter(error => error.code === 'NO_CAPTIONS').length;
+      const retryable = p.errors.length - unavailable;
+      const parts = [];
+      if (unavailable) parts.push(`${unavailable} without captions`);
+      if (retryable) parts.push(`${retryable} temporary failure${retryable === 1 ? '' : 's'} ready to retry`);
+      msg(parts.join(' · '));
+    }
   }
 }
 
@@ -248,6 +333,24 @@ $('scanForm').onsubmit = async e => {
   } catch (err) { msg(err.message); }
   $('scanBtn').disabled = false;
   $('scanBtn').textContent = 'Scan channel';
+};
+
+$('searchForm').onsubmit = async e => {
+  e.preventDefault();
+  await runSearch();
+};
+
+$('clearSearchBtn').onclick = async () => {
+  viewVersion++;
+  viewMode = 'channel';
+  $('searchToolbar').hidden = true;
+  $('reader').classList.remove('show');
+  if (current) {
+    await loadVideos();
+  } else {
+    $('toolbar').hidden = true;
+    $('videos').innerHTML = '<div class="empty"><div class="big">No channel selected</div>Select a channel or run another search.</div>';
+  }
 };
 
 $('fetchBtn').onclick = async () => {

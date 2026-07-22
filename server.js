@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { summarize } = require('./summarize');
+const { searchCorpus } = require('./search');
 
 const DATA = process.env.DATA_DIR || path.join(__dirname, 'data');
 
@@ -33,6 +34,30 @@ function createApp(yt) {
   const jobs = {}; // channelId -> { running, done, total, errors }
 
   app.get('/api/channels', (req, res) => res.json(readJSON(channelsFile(), [])));
+
+  app.get('/api/search', async (req, res) => {
+    const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const channelId = typeof req.query.channelId === 'string' ? req.query.channelId : '';
+    const rawLimit = req.query.limit;
+    if (query.length < 2 || query.length > 200) {
+      return res.status(400).json({ error: 'q must be between 2 and 200 characters' });
+    }
+    if (channelId && !SAFE_ID.test(channelId)) {
+      return res.status(400).json({ error: 'bad channel id' });
+    }
+    if (rawLimit !== undefined && (typeof rawLimit !== 'string' || !/^\d+$/.test(rawLimit))) {
+      return res.status(400).json({ error: 'limit must be an integer between 1 and 100' });
+    }
+    const limit = rawLimit === undefined ? 30 : Number(rawLimit);
+    if (limit < 1 || limit > 100) {
+      return res.status(400).json({ error: 'limit must be an integer between 1 and 100' });
+    }
+    try {
+      res.json(await searchCorpus(DATA, { query, channelId: channelId || undefined, limit }));
+    } catch (error) {
+      res.status(error.status || 500).json({ error: error.message });
+    }
+  });
 
   // Scan (or rescan) a channel: resolve URL, enumerate all uploads, persist metadata.
   app.post('/api/channels', async (req, res) => {
@@ -77,9 +102,11 @@ function createApp(yt) {
             `# ${v.title}\n\n- Video: https://www.youtube.com/watch?v=${v.id}\n- Published: ${v.published || '?'}\n- Duration: ${v.duration || '?'}\n\n${text}\n`);
           v.transcript = true;
         } catch (e) {
-          // ponytail: any failure = "no transcript"; rescan the channel to retry
-          v.noTranscript = true;
-          job.errors.push({ id: v.id, title: v.title, error: e.message });
+          // Only a confirmed absence of captions is permanent. Network,
+          // rate-limit, and parser failures stay pending so the user can retry.
+          if (e.code === 'NO_CAPTIONS') v.noTranscript = true;
+          else delete v.noTranscript;
+          job.errors.push({ id: v.id, title: v.title, error: e.message, code: e.code || 'FETCH_FAILED' });
         }
         job.done++;
         writeJSON(videosFile(id), videos);

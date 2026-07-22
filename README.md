@@ -19,6 +19,11 @@ Paste a channel URL (`youtube.com/@handle`, `/channel/UC…`, `/c/…`), hit
 marked `—` and skipped. **Export .md** downloads every transcript as a single
 markdown file, ready to drop into notes or an LLM.
 
+Use **Search every transcript** to find passages across the whole local library,
+or scope a search to one channel. Results link to the exact timestamp on
+YouTube. Searches require at least two characters and return the 30 highest
+ranked matching videos.
+
 Everything persists as plain files under `data/` (gitignored):
 
 ```

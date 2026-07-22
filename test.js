@@ -16,10 +16,16 @@ const fakeYt = {
   listVideos: async () => [
     { id: 'aaaaaaaaaaa', title: 'Has captions', published: '1 day ago', duration: '1:00' },
     { id: 'bbbbbbbbbbb', title: 'No captions', published: '2 days ago', duration: '2:00' },
+    { id: 'ccccccccccc', title: 'Temporary failure', published: '3 days ago', duration: '3:00' },
   ],
   fetchTranscript: async id => {
-    if (id === 'bbbbbbbbbbb') throw new Error('no transcript available');
-    return '[0:00] hello world transcript';
+    if (id === 'bbbbbbbbbbb') {
+      const error = new Error('no transcript available');
+      error.code = 'NO_CAPTIONS';
+      throw error;
+    }
+    if (id === 'ccccccccccc') throw new Error('YouTube captions returned HTTP 429');
+    return '[0:00] hello world transcript\n\n[1:05] reliable automation search';
   },
 };
 
@@ -38,24 +44,24 @@ const server = createApp(fakeYt).listen(0, async () => {
     // scan
     let r = await api('POST', '/api/channels', { url: 'https://www.youtube.com/@fake' });
     assert.equal(r.status, 200);
-    assert.equal(r.body.videoCount, 2);
+    assert.equal(r.body.videoCount, 3);
     const ch = r.body.id;
 
     r = await api('POST', '/api/channels', { url: 'not-a-url' });
     assert.equal(r.status, 502);
 
     r = await api('GET', `/api/channels/${ch}/videos`);
-    assert.equal(r.body.length, 2);
+    assert.equal(r.body.length, 3);
     assert.equal(r.body[0].transcript, false);
 
     // transcripts
     r = await api('POST', `/api/channels/${ch}/transcripts`);
-    assert.equal(r.body.total, 2);
+    assert.equal(r.body.total, 3);
     while ((await api('GET', `/api/channels/${ch}/progress`)).body.running)
       await new Promise(res => setTimeout(res, 50));
     r = await api('GET', `/api/channels/${ch}/progress`);
-    assert.equal(r.body.done, 2);
-    assert.equal(r.body.errors.length, 1); // the captionless one
+    assert.equal(r.body.done, 3);
+    assert.equal(r.body.errors.length, 2);
 
     r = await api('GET', `/api/channels/${ch}/videos/aaaaaaaaaaa/transcript`);
     assert.equal(r.status, 200);
@@ -67,6 +73,27 @@ const server = createApp(fakeYt).listen(0, async () => {
     r = await api('GET', `/api/channels/${ch}/videos`);
     assert.equal(r.body.find(v => v.id === 'aaaaaaaaaaa').transcript, true);
     assert.equal(r.body.find(v => v.id === 'bbbbbbbbbbb').noTranscript, true);
+    assert.equal(r.body.find(v => v.id === 'ccccccccccc').noTranscript, undefined);
+
+    // cross-channel transcript search
+    r = await api('GET', '/api/search');
+    assert.equal(r.status, 400);
+    r = await api('GET', '/api/search?q=%21%21');
+    assert.equal(r.status, 400);
+    r = await api('GET', '/api/search?q=automation');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.total, 1);
+    assert.equal(r.body.results[0].videoId, 'aaaaaaaaaaa');
+    assert.equal(r.body.results[0].timestamp, '1:05');
+    assert.equal(r.body.results[0].seconds, 65);
+    r = await api('GET', '/api/search?q=automation&channelId=..%2Fbad');
+    assert.equal(r.status, 400);
+    r = await api('GET', '/api/search?q=nothing-here');
+    assert.deepEqual(r.body.results, []);
+
+    // Temporary failures remain eligible for a retry.
+    r = await api('POST', `/api/channels/${ch}/transcripts`);
+    assert.equal(r.body.total, 1);
 
     // export + stub + traversal guard
     r = await api('GET', `/api/channels/${ch}/export`);

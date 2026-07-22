@@ -4,7 +4,7 @@
   "description": "YouTube channel research: scan a channel, pull all transcripts, export for study",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js"
+    "test": "node test.js && node youtube.test.js && node search.test.js"
   },
   "keywords": [],
   "author": "",
